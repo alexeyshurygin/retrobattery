@@ -1,0 +1,6 @@
+<properties>
+    <property id="demo" type="boolean">false</property>
+    <property id="updates" type="boolean">true</property>
+    <property id="rest" type="number">0</property>
+    <property id="estimate" type="boolean">false</property>
+</properties>

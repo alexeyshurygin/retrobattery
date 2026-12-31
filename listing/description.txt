@@ -1,0 +1,13 @@
+RetroBattery shows a four-hour energy graph, today's gains and losses, and how much of the last day has usable data. It runs offline on your watch.
+
+Forerunner 935
+Get a 0–100 energy estimate from your heart-rate history, activity and usual sleep schedule. The watch needs three five-minute intervals of heart-rate data. Open the widget once with wrist heart rate enabled. Press START for today's balance, then DOWN for heart-rate load and details.
+
+Forerunner 965
+View the Body Battery and stress readings recorded by your watch. Hold MENU and choose Compare to see how the independent estimate tracks your watch over the last four hours.
+
+The estimate is experimental. It cannot measure sleep stages or reproduce Garmin's Body Battery calculation. Use it for personal trends only. Missing readings leave gaps in the graphs and can affect totals.
+
+Automatic updates run about every 30 minutes when the watch allows. Hold MENU to refresh, adjust resting heart rate in estimate mode, pause updates or try the demo.
+
+RetroBattery sends no health data to the developer. No subscription, ads or extra account required.

@@ -1,0 +1,6 @@
+project.manifest = manifest.xml
+base.sourcePath = source;tests
+base.resourcePath = resources
+base.excludeAnnotations = amoled
+fr965.sourcePath = $(base.sourcePath);source-965
+fr965.excludeAnnotations = mip

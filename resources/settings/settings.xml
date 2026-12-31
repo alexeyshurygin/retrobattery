@@ -1,0 +1,11 @@
+<settings>
+    <setting propertyKey="@Properties.updates" title="@Strings.BackgroundLabel">
+        <settingConfig type="boolean"/>
+    </setting>
+    <setting propertyKey="@Properties.rest" title="@Strings.RestLabel">
+        <settingConfig type="numeric" min="0" max="110"/>
+    </setting>
+    <setting propertyKey="@Properties.demo" title="@Strings.OfflineLabel">
+        <settingConfig type="boolean"/>
+    </setting>
+</settings>

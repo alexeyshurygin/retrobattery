@@ -1,0 +1,5 @@
+<settings>
+    <setting propertyKey="@Properties.estimate" title="@Strings.EstimateLabel">
+        <settingConfig type="boolean"/>
+    </setting>
+</settings>

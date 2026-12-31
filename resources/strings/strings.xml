@@ -1,0 +1,7 @@
+<strings>
+    <string id="AppName">RetroBattery</string>
+    <string id="OfflineLabel">Preview with sample data</string>
+    <string id="BackgroundLabel">Update history every 30 minutes</string>
+    <string id="RestLabel">Resting heart rate (0 for watch profile)</string>
+    <string id="EstimateLabel">Use estimate even on supported watches</string>
+</strings>
