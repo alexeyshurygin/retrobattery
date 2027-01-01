@@ -34,6 +34,9 @@ module History {
         try {
             var p = UserProfile.getProfile();
             var hr = p.restingHeartRate;
+            if ((hr == null || hr < 30 || hr > 110) && (p has :averageRestingHeartRate)) {
+                hr = p.averageRestingHeartRate;
+            }
             if (hr != null && hr >= 30 && hr <= 110) { log.rest = hr; }
             if (p.sleepTime != null && p.wakeTime != null) {
                 var start = p.sleepTime.value() % 86400;
@@ -114,7 +117,7 @@ module History {
             if (log.nativeScore) {
                 log.measured(slot, values[i], stress == null ? null : stress[i], stamp);
             } else {
-                var local = (seconds - (now-start) + 86400*2 + Energy.PERIOD/2) % 86400;
+                var local = Energy.midpoint(slot, now, seconds);
                 var floor = start + Energy.PERIOD > log.stepsAt ? motion : 0;
                 log.estimate(slot, values[i], local, floor, stamp);
             }
@@ -125,6 +128,18 @@ module History {
         }
     }
 
+    // Native iterators reserve memory for the requested number of entries.
+    // Asking for 2,328 can exhaust the 965 worker before the first sample.
+    // For a long native read, request the rolling day by time and let
+    // collect() enforce the narrower slot bounds. Keep short reads numeric
+    // since the native API can abort on a very short Duration on reopen.
+    function requestPeriod(nativeScore, count) {
+        if (nativeScore && count > Energy.FOUR_HOURS) {
+            return new Time.Duration(Energy.DAY * Energy.PERIOD);
+        }
+        return count*8+24;
+    }
+
     function read(log as EnergyLog, now) {
         // In native mode a new Garmin sample can replace the latest slot.
         // In estimate mode consume only complete intervals, exactly once.
@@ -133,10 +148,8 @@ module History {
         if (log.last >= first) { first = log.last + (log.nativeScore ? 0 : 1); }
         if (first > end) { return; }
         var count = end - first + 1;
-        // A short Duration can abort the native Body Battery API on reopen.
-        // Request samples by count and apply the time bounds in collect().
         var options = {
-            :period => count*8+24,
+            :period => requestPeriod(log.nativeScore, count),
             :order => SensorHistory.ORDER_NEWEST_FIRST
         };
         var primary = null;
@@ -163,8 +176,12 @@ module History {
     function update(now, measured, pending, save) {
         var log = new EnergyLog(measured);
         var cacheKey = key(log.nativeScore);
-        if (!log.restore(pending, now)) {
-            try { log.restore(Application.Storage.getValue(cacheKey), now); } catch (ex) {}
+        try { log.restore(Application.Storage.getValue(cacheKey), now); } catch (ex) {}
+        // A background event started before an edit can finish afterwards.
+        // Even a newer pulse sample cannot roll that edit back.
+        if (!measured && pending != null) {
+            var incoming = new EnergyLog(false);
+            if (incoming.restore(pending,now) && incoming.supersedes(log)) { log = incoming; }
         }
         var before = log.stamp;
         if (!log.nativeScore) { configure(log); }
@@ -182,10 +199,10 @@ module History {
         if (capable()) {
             var current = refresh(now);
             // Keep paired samples without scheduling a second wake-up.
-            update(now, !current.nativeScore, null, true);
+            update(now,!current.nativeScore,null,true);
             return current.issue == null;
         }
-        var log = update(now, false, pending, false);
+        var log = update(now,false,pending,false);
         return log.last < 0 ? null : log.packed();
     }
 
@@ -196,7 +213,7 @@ module History {
         try {
             var previous = new EnergyLog(false);
             if (previous.restore(Application.Storage.getValue(cacheKey), now) &&
-                previous.stamp >= incoming.stamp) { return false; }
+                !incoming.supersedes(previous)) { return false; }
             Application.Storage.setValue(cacheKey, data);
             return true;
         } catch (ex) { return false; }
@@ -204,12 +221,18 @@ module History {
 
     function setAnchor(log as EnergyLog, value, now) {
         var previous = log.at(log.last);
+        var charge = log.chargePct;
+        var drain = log.drainPct;
+        var corrected = log.correctedAt;
         if (!log.anchor(value, now)) { return false; }
         try {
             Application.Storage.setValue(key(false), log.packed());
             return true;
         } catch (ex) {
             log.bins[log.last % Energy.DAY] = previous;
+            log.chargePct = charge;
+            log.drainPct = drain;
+            log.correctedAt = corrected;
             return false;
         }
     }

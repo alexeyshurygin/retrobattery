@@ -49,7 +49,7 @@ function testNoSamplesAndWarmup(logger) {
     Test.assert(!log.ready());
     log.estimate(105,60,4200,0,31540);
     Test.assert(log.ready());
-    Test.assert(log.score(105) > 5000);
+    Test.assert(log.score(105) > log.score(103));
     var saved = log.score(105);
     log.estimate(105,185,4200,0,31560);
     log.estimate(100,185,2400,0,30000);
@@ -68,7 +68,8 @@ function testGapsAndRestart(logger) {
     Test.assertEqual(0, log.totals(10,13)[1]);
     log.estimate(100,60,3600,0,30000);
     Test.assertEqual(1, log.observed);
-    Test.assertEqual(Energy.advance(5000,0,true),log.score(100));
+    var start = Energy.initial(3600,log.bed,log.wake);
+    Test.assertEqual(Energy.advance(start,0,true),log.score(100));
     log.estimate(800,60,3600,0,240100);
     Test.assert(log.score(100) == null);
     Test.assert(log.score(800-Energy.DAY+1) == null);

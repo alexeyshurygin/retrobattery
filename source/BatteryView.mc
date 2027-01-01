@@ -1,6 +1,7 @@
 using Toybox.Graphics as G;
 import Toybox.Application;
 import Toybox.Lang;
+import Toybox.System;
 import Toybox.Time;
 import Toybox.Timer;
 import Toybox.WatchUi;
@@ -277,6 +278,11 @@ class NumberPicker extends WatchUi.View {
     var value = 0;
     var setLevel = false;
     private var _suggested = 60;
+    private var _repeat as Timer.Timer?;
+    private var _held = 0;
+    private var _ticks = 0;
+    private var _released = 0;
+    private var _releasedAt = 0;
     function initialize(log as EnergyLog, level) {
         View.initialize();
         setLevel = level;
@@ -294,6 +300,71 @@ class NumberPicker extends WatchUi.View {
         WatchUi.requestUpdate();
         return true;
     }
+
+    // One immediate step. An UP hold can also produce MENU on these watches.
+    // Only the estimate editor owns the hold, leaving Resting HR's Auto intact.
+    function press(direction) as Boolean {
+        if (!setLevel || direction == 0) { return false; }
+        if (_held == direction) { return true; }
+        stopRepeat();
+        _held = direction;
+        _ticks = 0;
+        _released = 0;
+        change(direction);
+        if (value > 0 && value < 100) {
+            try {
+                _repeat = new Timer.Timer();
+                _repeat.start(method(:repeatTick),60,true);
+            } catch (ex) {
+                // A busy timer pool must still allow single-step editing.
+                _repeat = null;
+            }
+        }
+        return true;
+    }
+
+    function repeatTick() as Void {
+        if (_held == 0 || _repeat == null) { return; }
+        ++_ticks;
+        // Wait 360 ms, then shorten the step from 180 to 120 to 60 ms.
+        if (_ticks < 6 || (_ticks < 12 && _ticks % 3 != 0) ||
+            (_ticks >= 12 && _ticks < 20 && _ticks % 2 != 0)) { return; }
+        change(_ticks < 32 ? _held : 2*_held);
+        if (value == 0 || value == 100) { stopTimer(); }
+    }
+
+    private function stopTimer() {
+        if (_repeat != null) { _repeat.stop(); _repeat = null; }
+    }
+
+    function stopRepeat() {
+        stopTimer();
+        if (_held != 0) {
+            _released = _held;
+            _releasedAt = System.getTimer();
+            _held = 0;
+        }
+    }
+
+    function release(direction) as Boolean {
+        if (!setLevel || direction == 0) { return false; }
+        if (_held == direction) { stopRepeat(); }
+        return true;
+    }
+
+    function pageStep(direction) as Boolean {
+        // Some devices report both the physical key and a page action.
+        // A fresh physical press is always counted, even on a rapid double tap.
+        if (_held != 0) { return true; }
+        if (_released == direction && System.getTimer()-_releasedAt < 150) {
+            _released = 0;
+            return true;
+        }
+        return change(direction);
+    }
+
+    function onHide() as Void { stopRepeat(); }
+
     function onUpdate(dc as G.Dc) as Void {
         var w = dc.getWidth();
         var align = G.TEXT_JUSTIFY_CENTER | G.TEXT_JUSTIFY_VCENTER;
@@ -306,7 +377,7 @@ class NumberPicker extends WatchUi.View {
             autoRest ? "Auto" : value.toString(),align);
         dc.setColor(G.COLOR_WHITE,G.COLOR_TRANSPARENT);
         dc.drawText(w/2,w*3/5,G.FONT_XTINY,"UP / DOWN to edit",align);
-        dc.drawText(w/2,w*7/10,G.FONT_XTINY,setLevel ? "Scale 0 - 100" : "MENU for auto",align);
+        dc.drawText(w/2,w*7/10,G.FONT_XTINY,setLevel ? "Hold to speed up" : "MENU for auto",align);
         dc.drawText(w/2,w*4/5,G.FONT_XTINY,"START to save",align);
     }
 }
@@ -314,13 +385,28 @@ class NumberPicker extends WatchUi.View {
 class PickerDelegate extends WatchUi.BehaviorDelegate {
     private var edit as NumberPicker;
     function initialize(view as NumberPicker) { BehaviorDelegate.initialize(); edit = view; }
-    function onNextPage() as Boolean { return edit.change(-1); }
-    function onPreviousPage() as Boolean { return edit.change(1); }
+    function direction(key) {
+        if (key == WatchUi.KEY_UP || key == WatchUi.KEY_MENU) { return 1; }
+        return key == WatchUi.KEY_DOWN ? -1 : 0;
+    }
+    function onKeyPressed(event as WatchUi.KeyEvent) as Boolean {
+        return edit.press(direction(event.getKey()));
+    }
+    function onKeyReleased(event as WatchUi.KeyEvent) as Boolean {
+        return edit.release(direction(event.getKey()));
+    }
+    function onNextPage() as Boolean { return edit.pageStep(-1); }
+    function onPreviousPage() as Boolean { return edit.pageStep(1); }
+    function onBack() as Boolean {
+        edit.stopRepeat();
+        return false;
+    }
     function onMenu() as Boolean {
         if (!edit.setLevel) { edit.value = 0; WatchUi.requestUpdate(); }
         return true;
     }
     function onSelect() as Boolean {
+        edit.stopRepeat();
         var app = batteryApp();
         var saved = true;
         if (edit.setLevel) {

@@ -9,6 +9,8 @@ module Energy {
     const FOUR_HOURS = 48;
     const RESET_GAP = 72;
     const WARMUP = 3;
+    const MIN_SCALE = 65;
+    const MAX_SCALE = 140;
 
     function clamp(value, lo, hi) {
         return value < lo ? lo : (value > hi ? hi : value);
@@ -23,20 +25,39 @@ module Energy {
         return bed > wake && (seconds >= bed || seconds < wake);
     }
 
-    // Hundredths of a point per five-minute interval. HR reserve normalizes
-    // effort for the wearer's resting and maximum heart rates. A quiet interval
-    // in the usual sleep window is evidence of rest, not a sleep-stage reading.
-    function advance(level, load, night) {
+    function midpoint(slot, now, seconds) {
+        return (seconds - (now-slot*PERIOD) + 172800 + PERIOD/2) % 86400;
+    }
+
+    // A short sensor history can begin at any time of day. Use a prior at
+    // the start of the first observed bin, without inventing missing samples.
+    function initial(localSecond, bed, wake) {
+        var sleep = (wake-bed+86400) % 86400;
+        if (sleep < 7200 || sleep > 50400) { return 5000; }
+        var elapsed = (localSecond-PERIOD/2-bed+172800) % 86400;
+        if (elapsed < sleep) { return 3000 + 5500*elapsed/sleep; }
+        return 8500 - 5500*(elapsed-sleep)/(86400-sleep);
+    }
+
+    // A modest rise above resting HR should not cancel most of a quiet
+    // night's recovery. High effort still spends energy in either window.
+    function advanceScaled(level, load, night, charge, drain) {
         var effort = load / 100.0;
-        var rate = -2.6 - 11.0 * effort - 32.0 * effort * effort;
-        if (night) {
-            rate += 13.5 * clamp(1.0 - effort / 0.20, 0.0, 1.0);
+        var rate = -1.75 - 9.0*effort - 36.0*effort*effort;
+        rate += night ? 14.0*clamp((24-load)/18.0,0.0,1.0)
+                      : 3.4*clamp(1.0-load/10.0,0.0,1.0);
+        // Scale is a percentage. Multiplication by 100 at the default
+        // scale converts the hourly rate to hundredths before division.
+        if (rate > 0) {
+            rate *= (1.0 - 0.45*level/10000.0) * charge;
         } else {
-            rate += 4.8 * clamp(1.0 - effort / 0.06, 0.0, 1.0);
+            rate *= clamp(0.5 + 0.75*level/10000.0,0.5,1.0) * drain;
         }
-        // Replenishment slows as the reserve fills.
-        if (rate > 0) { rate *= 1.0 - 0.36 * level / 10000.0; }
-        return clamp(level + rounded(rate * 100.0 / 12.0), 0, 10000);
+        return clamp(level + rounded(rate/12.0), 0, 10000);
+    }
+
+    function advance(level, load, night) {
+        return advanceScaled(level,load,night,100,100);
     }
 }
 
@@ -59,6 +80,10 @@ class EnergyLog {
     var lastPulse = null;
     var demo = false;
     var issue = null;
+    var chargePct = 100;
+    var drainPct = 100;
+    var correctedAt = 0;
+    var legacy = false;
 
     function initialize(isNative) {
         nativeScore = isNative;
@@ -86,15 +111,50 @@ class EnergyLog {
     }
 
     function canAnchor(now) {
-        return !demo && !nativeScore && ready() && now >= stamp && now-stamp < 1800;
+        return !demo && !legacy && !nativeScore && ready() && now >= stamp && now-stamp < 1800;
     }
 
     // A manual starting point only affects the estimate from here forward.
     // Do not count the adjustment as a physiological gain or loss.
     function anchor(value, now) {
         if (!canAnchor(now) || value < 0 || value > 100) { return false; }
+        learn(value);
         bins[last % Energy.DAY] = value * 100 * 256 + 128 + at(last) % 128;
+        correctedAt = now;
         return true;
+    }
+
+    // A single correction says nothing about the rate. Between two manual
+    // readings, learn only from continuous, mostly one-way movement. Never
+    // attribute a missing bin, saturation or a prior correction to effort.
+    private function learn(value) {
+        if (correctedAt == 0 || isAnchor(last) || value == 0 || value == 100) { return; }
+        var next = score(last);
+        var error = value*100 - next;
+        if (error.abs() < 100) { return; }
+        var up = 0;
+        var down = 0;
+        for (var i = 1; i < Energy.DAY; ++i) {
+            var previous = score(last-i);
+            if (previous == null || next == 0 || next == 10000) { return; }
+            if (next > previous) { up += next-previous; }
+            else { down += previous-next; }
+            if (isAnchor(last-i)) {
+                if (i < 12 || previous == 0 || previous == 10000) { return; }
+                if (up >= 400 && up >= down*3) {
+                    chargePct = adjust(chargePct,error,up);
+                } else if (down >= 400 && down >= up*3) {
+                    drainPct = adjust(drainPct,-error,down);
+                }
+                return;
+            }
+            next = previous;
+        }
+    }
+
+    private function adjust(scale, error, movement) {
+        var change = Energy.rounded(scale*error/(2.0*movement));
+        return Energy.clamp(scale+Energy.clamp(change,-15,15),Energy.MIN_SCALE,Energy.MAX_SCALE);
     }
 
     function ready() {
@@ -123,13 +183,17 @@ class EnergyLog {
     // more often must never increase the number of points charged or drained.
     function estimate(slot, bpm, localSecond, motion, when) {
         if (nativeScore || slot <= last || bpm == null || bpm < 30 || bpm > 230) { return; }
-        var prior = (last < 0 || slot - last > Energy.RESET_GAP) ? 5000 : score(last);
         var effort = Energy.rounded((bpm - rest) * 100.0 / (ceiling - rest));
         var load = Energy.clamp(effort, motion, 100);
-        var night = Energy.inWindow(localSecond, bed, wake);
-        var next = Energy.advance(prior, load, night);
+        var next = project(last,slot,load,localSecond);
         put(slot, next, load, when);
         lastPulse = bpm;
+    }
+
+    private function project(previous, slot, load, localSecond) {
+        var prior = (previous < 0 || slot-previous > Energy.RESET_GAP)
+            ? Energy.initial(localSecond,bed,wake) : score(previous);
+        return Energy.advanceScaled(prior,load,Energy.inWindow(localSecond,bed,wake),chargePct,drainPct);
     }
 
     function measured(slot, percent, stress, when) {
@@ -139,12 +203,25 @@ class EnergyLog {
     }
 
     function packed() {
-        return [1, last, stamp, observed, steps, stepsAt, lastPulse, bins];
+        if (nativeScore || legacy) {
+            return [1, last, stamp, observed, steps, stepsAt, lastPulse, bins];
+        }
+        return [2, last, stamp, observed, steps, stepsAt, lastPulse, bins,
+                chargePct, drainPct, correctedAt];
     }
 
     function restore(data, now) {
-        if (!(data instanceof Lang.Array) || data.size() != 8 || data[0] != 1 ||
-            !(data[7] instanceof Lang.Array) || data[7].size() != Energy.DAY) { return false; }
+        if (!(data instanceof Lang.Array)) { return false; }
+        var v1 = data.size() == 8 && data[0] == 1;
+        if (!v1) {
+            if (nativeScore || data.size() != 11 || data[0] != 2 ||
+                !(data[10] instanceof Lang.Number) || data[10] < 0 || data[10] > now) { return false; }
+            for (var k = 8; k <= 9; ++k) {
+                if (!(data[k] instanceof Lang.Number) || data[k] < Energy.MIN_SCALE ||
+                    data[k] > Energy.MAX_SCALE) { return false; }
+            }
+        }
+        if (!(data[7] instanceof Lang.Array) || data[7].size() != Energy.DAY) { return false; }
         for (var i = 1; i <= 5; ++i) {
             if (!(data[i] instanceof Lang.Number)) { return false; }
         }
@@ -153,10 +230,15 @@ class EnergyLog {
             (data[6] != null && !(data[6] instanceof Lang.Number))) { return false; }
         var ring = data[7] as Lang.Array;
         if (ring[data[1] % Energy.DAY] == null) { return false; }
+        var anchorTime = 0;
         for (var j = 0; j < ring.size(); ++j) {
             var v = ring[j];
             if (v != null && (!(v instanceof Lang.Number) || v < 0 || v / 256 > 10000 ||
                 v % 128 > 101 || (nativeScore && v % 256 >= 128))) { return false; }
+            if (v1 && v != null && v % 256 >= 128) {
+                var slot = data[1] - (data[1]+Energy.DAY-j) % Energy.DAY;
+                if (slot*Energy.PERIOD > anchorTime) { anchorTime = slot*Energy.PERIOD; }
+            }
         }
         last = data[1];
         stamp = data[2];
@@ -165,7 +247,15 @@ class EnergyLog {
         stepsAt = data[5];
         lastPulse = data[6];
         bins = ring;
+        legacy = v1 && !nativeScore;
+        chargePct = v1 ? 100 : data[8];
+        drainPct = v1 ? 100 : data[9];
+        correctedAt = v1 ? anchorTime : data[10];
         return true;
+    }
+
+    function supersedes(saved as EnergyLog) {
+        return stamp > saved.stamp && correctedAt >= saved.correctedAt;
     }
 
     // [charged, drained, observations, valid changes]. Sum adjacent

@@ -26,8 +26,10 @@ On the 935, UP and DOWN on the initial widget stay in the system widget loop. Pr
 ### Aligning the 935 with a second watch
 
 1. Wear both watches and check the 965's current Body Battery.
-2. On the 935 open **MENU → Set estimate**. Use UP and DOWN to match the score, then press START. The option is available with a recent live estimate. The adjustment is excluded from the charged and drained totals.
-3. The 935 will continue independently. Compare readings over several days to see how the estimate differs for your routine. There is no automatic link between watches.
+2. On the 935 open **MENU → Set estimate**. Tap UP or DOWN for one point. Hold either button to speed up, release to stop, then press START to save or BACK to cancel. The option is available with a recent live estimate. The adjustment is excluded from charged and drained totals.
+3. Compare again after a few hours or after a night of wear. If needed, correct the estimate again. The first correction sets the level. Later corrections can tune the rate of recovery or drain when the data covers at least one continuous hour with a clear trend. Each watch learns separately.
+
+On the 965, choose **MENU → Use estimate** to adjust its estimate in the same way. Choose **Use Garmin** to return to the watch's own score. Editing an estimate never changes Garmin data.
 
 **MENU → Resting HR** adjusts the personal baseline used for future readings. Press MENU in the editor and then START to restore automatic selection. Check your usual sleep and wake times in your Garmin profile. They affect when the model gives more credit for quiet heart rate.
 
@@ -43,9 +45,11 @@ Open **MENU → Compare** in live mode. White shows Garmin Body Battery. Blue sh
 
 The 935 lacks the [Connect IQ Body Battery and stress history methods](https://developer.garmin.com/connect-iq/api-docs/Toybox/SensorHistory.html#getBodyBatteryHistory-instance_function). Garmin [describes its inputs](https://www8.garmin.com/manuals/webhelp/forerunner945/EN-US/GUID-87E1392B-2C55-40B7-A1FF-3AB9252DA0A0.html). RetroBattery uses an independent, unvalidated heuristic on this watch. It has no beat-to-beat HRV history, actual sleep staging or Garmin stress scores. The result can diverge considerably from Body Battery. Use it for personal trend comparisons only.
 
-- The estimate starts at 50 before processing available history. The first four hours of observations are marked as learning. [How the model works](docs/ESTIMATE.md) describes the assumptions, constants and gaps.
+- The estimate starts with a time-of-day baseline at the earliest available reading. The first four hours of observations are marked as learning. [How the model works](docs/ESTIMATE.md) explains the assumptions and how corrections affect future readings.
 - A 965 in native mode displays the latest available Garmin score. If that data is missing, RetroBattery waits for a reading. In both modes the widget calculates its graphs and totals from available five-minute samples, so totals can differ from Garmin Connect.
-- Graphs leave gaps when samples are missing. Check **Details → 24h data** before comparing daily totals. After six hours without a reading the widget hides the old score.
+- Graphs leave gaps when samples are missing. **Details → 24h data** counts five-minute intervals with a reading in the selected mode. A watch can have been worn longer than the available history. After six hours without a reading the widget hides the old score.
+
+When upgrading from 0.1, open the widget and leave it on screen briefly. On the 965 open **Compare** or **Use estimate** to load the estimate. The first open recalculates the stored estimates after the most recent manual starting point. No reinstall is needed.
 
 ## Install
 

@@ -9,6 +9,7 @@ class RetroBatteryApp extends Application.AppBase {
     var log as EnergyLog?;
     var now = 0;
     var scheduled = true;
+    private var _upgrade as EstimateUpgrade?;
 
     function initialize() { AppBase.initialize(); }
 
@@ -31,14 +32,33 @@ class RetroBatteryApp extends Application.AppBase {
     }
 
     function updateLog() {
+        stopUpgrade();
         if (Application.Properties.getValue("demo") == true) {
             now = Time.today().value() + 15*3600 + 30*60;
             log = Preview.create(now, History.useNative());
         } else {
             now = Time.now().value();
             log = History.refresh(now);
+            upgradeEstimate(log);
         }
     }
+
+    function upgradeEstimate(model as EnergyLog) {
+        if (!model.legacy) { return; }
+        stopUpgrade();
+        _upgrade = new EstimateUpgrade(model,now,History.localSeconds(now));
+        try { _upgrade.start(); }
+        catch (ex) {
+            _upgrade = null;
+            model.issue = "Reopen to update";
+        }
+    }
+
+    function stopUpgrade() {
+        if (_upgrade != null) { _upgrade.stop(); _upgrade = null; }
+    }
+
+    function onStop(state) as Void { stopUpgrade(); }
 
     function onSettingsChanged() as Void {
         if (log != null) { reload(); WatchUi.requestUpdate(); }

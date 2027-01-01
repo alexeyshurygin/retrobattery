@@ -40,6 +40,7 @@ class ComparisonView extends BatteryView {
         }
         if (_other == null || _at != app.now || _other.nativeScore == active.nativeScore) {
             _other = History.update(app.now,!active.nativeScore,null,true);
+            app.upgradeEstimate(_other);
             _at = app.now;
         }
         drawComparison(dc,active.nativeScore ? active : _other,

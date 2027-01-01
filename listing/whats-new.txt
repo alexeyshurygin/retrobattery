@@ -1,0 +1,7 @@
+Hold UP or DOWN in Set estimate to move faster. Release to stop and press START to save.
+
+Improved estimates when only part of the day is available. Quiet periods during scheduled sleep now contribute more to recovery. Repeated corrections can tune the charge and drain rates on each watch.
+
+Existing manual starting points are preserved. Garmin Body Battery readings on the Forerunner 965 are unchanged.
+
+Fixed a Forerunner 965 background update that could run out of memory when loading Garmin history for the first time.
