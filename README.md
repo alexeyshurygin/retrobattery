@@ -55,10 +55,14 @@ Use a signed build for your exact watch. The base application ID and the private
 | --- | --- |
 | USB install, Forerunner 935 | `build/fr935/RBATTERY.PRG` |
 | USB install, Forerunner 965 | `build/fr965/RBATTERY.PRG` |
-| [Private Connect IQ beta](https://apps.garmin.com/en-US/developer/upload) | `build/beta/RetroBatteryBeta.iq` |
+| [Private Connect IQ beta](https://apps-developer.garmin.com/en-US/developer/upload) | `build/beta/RetroBatteryBeta.iq` |
 | [Public Connect IQ submission](https://developer.garmin.com/connect-iq/submit-an-app/) | `build/store/RetroBattery.iq` |
 
-For USB installation copy the model-specific `RBATTERY.PRG` into `GARMIN/APPS` on the watch, eject safely and disconnect. For a wireless beta, create a separate RetroBattery listing, select **Beta App** on Garmin's upload page, then install from the private listing with the matching Garmin account and sync the watch. The scripts only create local files.
+For USB installation copy the model-specific `RBATTERY.PRG` into `GARMIN/APPS` on the watch, eject safely and disconnect. The scripts only create local files.
+
+For wireless testing, open the [Connect IQ Developer Dashboard](https://apps-developer.garmin.com/en-US/developer/dashboard). Choose **Upload an App** and select **Beta App** for the first upload. For updates, open the **RetroBattery** listing marked **BETA** and choose **Upload New Version**. Upload `RetroBatteryBeta.iq` once for both watches.
+
+Use the same Garmin account in Connect IQ Store on your phone. If the link opens the developer site on iPhone, [change the host to `apps.garmin.com`](https://forums.garmin.com/developer/connect-iq/f/connect-iq-web-store/427584/developer-dashboard-link/1996315?pifragment-1298=2), keep the same `/apps/…` path and tap the link in Notes or Mail. Install or update the widget, sync in Garmin Connect, then repeat for the second watch.
 
 Use the [listing text](listing/description.txt), [cover](listing/cover.png) and separate PNGs for the [935](listing/screens-935) or [965](listing/screens-965) in Garmin's upload form.
 
