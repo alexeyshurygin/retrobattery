@@ -3,7 +3,7 @@ import Toybox.Lang;
 import Toybox.Timer;
 import Toybox.WatchUi;
 
-// Recalculate 0.1 loads only in the foreground. A full day of history can
+// Replay existing loads only in the foreground. A full day of history can
 // exceed the 935's per-callback instruction limit. Build a separate ring in
 // short batches and publish it only after every existing sample is ready.
 class EstimateUpgrade {
@@ -23,9 +23,17 @@ class EstimateUpgrade {
         _bins = log.bins.slice(0,Energy.DAY);
         _next = log.last-Energy.DAY+1;
         if (log.correctedAt > 0) {
-            _prior = log.correctedAt/Energy.PERIOD;
-            _next = _prior+1;
-            _level = log.score(_prior);
+            // The edited reading belongs to the most recent completed bin.
+            // correctedAt is the time of the button press, possibly several
+            // bins later. Trust the actual marker and keep all older scores.
+            for (var slot = log.last; slot >= _next; --slot) {
+                if (log.isAnchor(slot)) {
+                    _prior = slot;
+                    _next = slot+1;
+                    _level = log.score(slot);
+                    break;
+                }
+            }
         }
     }
 
@@ -47,20 +55,27 @@ class EstimateUpgrade {
             if (load == null) { continue; }
             --left;
             var local = Energy.midpoint(slot,_now,_seconds);
-            if (_prior < 0 || slot-_prior > Energy.RESET_GAP) {
-                _level = Energy.initial(local,_log.bed,_log.wake);
+            if (_prior < 0 && _log.correctedAt > 0) {
+                // The edit has rolled out of the log. Retain its effect
+                // through the earliest score still available.
+                _level = _log.score(slot);
+            } else {
+                if (_prior < 0 || slot-_prior > Energy.RESET_GAP) {
+                    _level = Energy.initial(local,_log.bed,_log.wake);
+                }
+                _level = Energy.advanceScaled(_level,load,Energy.inWindow(local,_log.bed,_log.wake),
+                                              _log.chargePct,_log.drainPct);
+                _bins[slot % Energy.DAY] = _level*256 + load+1;
             }
-            _level = Energy.advance(_level,load,Energy.inWindow(local,_log.bed,_log.wake));
-            _bins[slot % Energy.DAY] = _level*256 + load+1;
             _prior = slot;
         }
         return _next > _log.last;
     }
 
     function finish() {
-        if (!_log.legacy || _next <= _log.last) { return false; }
+        if (!_log.needsUpgrade() || _next <= _log.last) { return false; }
         _log.bins = _bins;
-        _log.legacy = false;
+        _log.version = Energy.MODEL_VERSION;
         return true;
     }
 
@@ -71,8 +86,9 @@ class EstimateUpgrade {
         try {
             var saved = Application.Storage.getValue(key);
             // A newer foreground or background update takes precedence.
-            if (saved instanceof Lang.Array && saved.size() == 8 &&
-                saved[0] == 1 && saved[2] == _log.stamp && finish()) {
+            if (saved instanceof Lang.Array && saved.size() == (_log.version == 1 ? 8 : 11) &&
+                saved[0] == _log.version && saved[2] == _log.stamp &&
+                (_log.version == 1 || saved[10] == _log.correctedAt) && finish()) {
                 Application.Storage.setValue(key,_log.packed());
             }
         } catch (ex) { _log.issue = "History not saved"; }

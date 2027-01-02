@@ -111,7 +111,8 @@ class BatteryView extends WatchUi.View {
         bolt(dc, (_w-width)/2-u(5), u(68), old ? AMBER : MINT);
         text(dc,134,68,font,value,WHITE,120);
         var caption = source(log);
-        if (old) { caption = (log.nativeScore ? "" : "Est.  ") + age(log); }
+        if (log.needsUpgrade()) { caption = log.issue == null ? "Recalculating" : "Reopen to update"; }
+        else if (old) { caption = (log.nativeScore ? "" : "Est.  ") + age(log); }
         else if (!log.demo && !log.nativeScore && log.observed < 48) { caption = "Est.  Learning"; }
         text(dc,120,104,G.FONT_XTINY,caption,old ? AMBER : MUTED,186);
         var end = _now/Energy.PERIOD;

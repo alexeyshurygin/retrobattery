@@ -44,7 +44,7 @@ class RetroBatteryApp extends Application.AppBase {
     }
 
     function upgradeEstimate(model as EnergyLog) {
-        if (!model.legacy) { return; }
+        if (!model.needsUpgrade()) { return; }
         stopUpgrade();
         _upgrade = new EstimateUpgrade(model,now,History.localSeconds(now));
         try { _upgrade.start(); }

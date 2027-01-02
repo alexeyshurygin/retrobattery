@@ -52,3 +52,63 @@ function testSameReadingAndWarmup(logger) {
     }
     return true;
 }
+
+(:test)
+function testSleepPairsAcrossMidnight(logger) {
+    var model = new EnergyLog(false);
+    var garmin = new EnergyLog(true);
+    var midnight = 4*Energy.DAY;
+    var start = midnight-12;
+    var end = midnight+84;
+    for (var i = start-3; i <= end+3; ++i) {
+        // A missing first or last sample moves BOTH readings inward.
+        if (i != start) { garmin.measured(i, i-start+1, 5, i*300); }
+        if (i != end-1) { model.put(i,(100-(i-start))*100,5,i*300); }
+    }
+    var overnight = new SleepComparison(garmin,model,(end+4)*300,7*3600+1200);
+    Test.assertEqual(96,overnight.possible);
+    Test.assertEqual(94,overnight.pairs);
+    Test.assertEqual(start+1,overnight.first);
+    Test.assertEqual(end-2,overnight.last);
+    Test.assertEqual("+93",overnight.column(garmin)[2]);
+    Test.assertEqual("-93",overnight.column(model)[2]);
+    var partial = new SleepComparison(garmin,model,midnight*300+30,30);
+    Test.assertEqual(12,partial.possible);
+    Test.assertEqual(11,partial.pairs);
+    Test.assertEqual(midnight-1,partial.last);
+    Test.assertEqual("23:00",Comparison.clock(model.bed));
+    Test.assertEqual("07:00",Comparison.clock(model.wake));
+    Test.assertEqual(0,model.correctedAt);
+    model.version = 2;
+    Test.assertEqual(0,new SleepComparison(garmin,model,end*300,7*3600).pairs);
+    Test.assertEqual(0,Comparison.gap(garmin,model,end)[0]);
+    Test.assertEqual("--",Comparison.latest(model,(end+4)*300));
+    return true;
+}
+
+(:test)
+function testSleepSkipsManualJump(logger) {
+    var model = new EnergyLog(false);
+    var garmin = new EnergyLog(true);
+    var start = 3*Energy.DAY+96;
+    model.bed = 8*3600;
+    model.wake = 16*3600;
+    for (var i = start; i < start+12; ++i) {
+        garmin.measured(i,65,2,i*300);
+        model.put(i,3500,2,i*300);
+        if (i == start+8) { Test.assert(model.anchor(80,i*300)); }
+    }
+    var view = new ComparisonView();
+    var buttons = new ComparisonDelegate(view);
+    Test.assert(!view.sleep && buttons.onSelect() && view.sleep);
+    var summary = new SleepComparison(garmin,model,(start+12)*300,9*3600);
+    Test.assert(summary.edited);
+    Test.assertEqual(3,summary.pairs);
+    Test.assertEqual("0",summary.column(model)[2]);
+    var single = new SleepComparison(garmin,model,(start+10)*300,8*3600+3000);
+    Test.assertEqual(1,single.pairs);
+    Test.assertEqual("--",single.column(garmin)[2]);
+    Test.assert(buttons.onSelect() && !view.sleep);
+    Test.assertEqual((start+8)*300,model.correctedAt);
+    return true;
+}

@@ -11,6 +11,7 @@ module Energy {
     const WARMUP = 3;
     const MIN_SCALE = 65;
     const MAX_SCALE = 140;
+    const MODEL_VERSION = 3;
 
     function clamp(value, lo, hi) {
         return value < lo ? lo : (value > hi ? hi : value);
@@ -39,19 +40,29 @@ module Energy {
         return 8500 - 5500*(elapsed-sleep)/(86400-sleep);
     }
 
-    // A modest rise above resting HR should not cancel most of a quiet
-    // night's recovery. High effort still spends energy in either window.
+    // Recover faster from a depleted start, tapering as the reserve fills.
+    // A quiet reference day should end near its starting level even when
+    // repeated. Effort still costs energy during scheduled sleep.
     function advanceScaled(level, load, night, charge, drain) {
         var effort = load / 100.0;
         var rate = -1.75 - 9.0*effort - 36.0*effort*effort;
-        rate += night ? 14.0*clamp((24-load)/18.0,0.0,1.0)
-                      : 3.4*clamp(1.0-load/10.0,0.0,1.0);
+        if (night) {
+            var credit = clamp(4.0 + (10000-level)/400.0,4.0,20.0);
+            rate += credit * clamp((24-load)/18.0,0.0,1.0);
+            if (rate > 11.0) { rate = 11.0; }
+        } else {
+            rate += 3.4*clamp(1.0-load/10.0,0.0,1.0);
+            if (rate > 0) { rate *= 1.0 - 0.45*level/10000.0; }
+        }
         // Scale is a percentage. Multiplication by 100 at the default
         // scale converts the hourly rate to hundredths before division.
         if (rate > 0) {
-            rate *= (1.0 - 0.45*level/10000.0) * charge;
+            rate *= charge;
         } else {
             rate *= clamp(0.5 + 0.75*level/10000.0,0.5,1.0) * drain;
+            // Preserve the effect of longer efforts on the next morning.
+            // Two hard runs can otherwise both flatten at zero by bedtime.
+            if (level < 2000) { rate *= clamp(level/2000.0,0.1,1.0); }
         }
         return clamp(level + rounded(rate/12.0), 0, 10000);
     }
@@ -83,10 +94,15 @@ class EnergyLog {
     var chargePct = 100;
     var drainPct = 100;
     var correctedAt = 0;
-    var legacy = false;
+    var version = Energy.MODEL_VERSION;
 
     function initialize(isNative) {
         nativeScore = isNative;
+        if (isNative) { version = 1; }
+    }
+
+    function needsUpgrade() {
+        return !nativeScore && version < Energy.MODEL_VERSION;
     }
 
     function at(slot) {
@@ -111,7 +127,7 @@ class EnergyLog {
     }
 
     function canAnchor(now) {
-        return !demo && !legacy && !nativeScore && ready() && now >= stamp && now-stamp < 1800;
+        return !demo && !nativeScore && !needsUpgrade() && ready() && now >= stamp && now-stamp < 1800;
     }
 
     // A manual starting point only affects the estimate from here forward.
@@ -203,18 +219,19 @@ class EnergyLog {
     }
 
     function packed() {
-        if (nativeScore || legacy) {
+        if (version == 1) {
             return [1, last, stamp, observed, steps, stepsAt, lastPulse, bins];
         }
-        return [2, last, stamp, observed, steps, stepsAt, lastPulse, bins,
+        return [version, last, stamp, observed, steps, stepsAt, lastPulse, bins,
                 chargePct, drainPct, correctedAt];
     }
 
     function restore(data, now) {
-        if (!(data instanceof Lang.Array)) { return false; }
+        if (!(data instanceof Lang.Array) || data.size() == 0 ||
+            !(data[0] instanceof Lang.Number)) { return false; }
         var v1 = data.size() == 8 && data[0] == 1;
         if (!v1) {
-            if (nativeScore || data.size() != 11 || data[0] != 2 ||
+            if (nativeScore || data.size() != 11 || (data[0] != 2 && data[0] != Energy.MODEL_VERSION) ||
                 !(data[10] instanceof Lang.Number) || data[10] < 0 || data[10] > now) { return false; }
             for (var k = 8; k <= 9; ++k) {
                 if (!(data[k] instanceof Lang.Number) || data[k] < Energy.MIN_SCALE ||
@@ -247,7 +264,7 @@ class EnergyLog {
         stepsAt = data[5];
         lastPulse = data[6];
         bins = ring;
-        legacy = v1 && !nativeScore;
+        version = data[0];
         chargePct = v1 ? 100 : data[8];
         drainPct = v1 ? 100 : data[9];
         correctedAt = v1 ? anchorTime : data[10];
@@ -255,7 +272,8 @@ class EnergyLog {
     }
 
     function supersedes(saved as EnergyLog) {
-        return stamp > saved.stamp && correctedAt >= saved.correctedAt;
+        return stamp > saved.stamp && correctedAt >= saved.correctedAt &&
+            (saved.last < 0 || version >= saved.version);
     }
 
     // [charged, drained, observations, valid changes]. Sum adjacent

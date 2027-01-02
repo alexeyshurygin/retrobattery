@@ -84,6 +84,59 @@ function testDifferentHistoryLengths(logger) {
 }
 
 (:test)
+function testReferenceDayBalance(logger) {
+    // Start at the configured wake prior, run the same reference day that
+    // defines it, and check that nothing ratchets down on quiet days.
+    var wake = Energy.initial(7*3600+150,23*3600,7*3600);
+    var log = new EstimateFixture().overnight(Energy.DAY,72);
+    Test.assert((log.score(log.last)-wake).abs() < 200);
+    // An active day and a quiet day must still be distinguishable.
+    var tired = 1000;
+    var normal = 3000;
+    for (var i = 0; i < 96; ++i) {
+        tired = Energy.advance(tired,10,true);
+        normal = Energy.advance(normal,10,true);
+    }
+    Test.assert(tired > 7200 && normal-tired >= 350);
+    Test.assert(Energy.advance(1500,20,true) < 1500);
+    Test.assert(Energy.advance(1500,10,false) < 1500);
+    return true;
+}
+
+(:test)
+function testUpgradeUsesActualEditedSlot(logger) {
+    // An edit normally happens after the most recent *completed* slot.
+    // The edit timestamp is not the slot that contains the correction.
+    var old = new EnergyLog(false);
+    for (var i = 600; i <= 602; ++i) { old.put(i,4300,7,i*300+250); }
+    var corrected = 603*300+80;
+    Test.assert(old.anchor(70,corrected));
+    old.put(603,2000,8,603*300+240);
+    old.put(604,1000,22,604*300+240);
+    var saved = [2,old.last,old.stamp,old.observed,-1,0,65,old.bins,115,85,corrected];
+    var log = new EnergyLog(false);
+    var now = 605*300;
+    Test.assert(log.restore(saved,now));
+    Test.assert(log.needsUpgrade());
+    var upgrade = new EstimateUpgrade(log,now,2*3600);
+    Test.assert(upgrade.batch() && upgrade.finish());
+    Test.assertEqual(4300,log.score(601));
+    Test.assertEqual(7000,log.score(602));
+    Test.assert(log.isAnchor(602));
+    var next = Energy.advanceScaled(7000,8,true,115,85);
+    Test.assertEqual(next,log.score(603));
+    Test.assertEqual(Energy.advanceScaled(next,22,true,115,85),log.score(604));
+    Test.assertEqual(corrected,log.correctedAt);
+    Test.assertEqual(115,log.chargePct);
+    Test.assertEqual(85,log.drainPct);
+    var again = new EnergyLog(false);
+    Test.assert(again.restore(log.packed(),now));
+    Test.assert(!again.needsUpgrade() && !new EstimateUpgrade(again,now,7200).finish());
+    Test.assertEqual(log.score(604),again.score(604));
+    return true;
+}
+
+(:test)
 function testTwentyHoursInHalfHourUpdates(logger) {
     // The 935 can return a short history. Each subsequent worker should
     // retain earlier samples even when it only receives the last half hour.
@@ -176,18 +229,18 @@ function testRecalculateOldEstimateOnce(logger) {
     var now = (old.last+1)*300;
     var log = new EnergyLog(false);
     Test.assert(log.restore(fixture.packedV1(old),now));
-    Test.assert(log.legacy);
+    Test.assert(log.needsUpgrade());
     var upgrade = new EstimateUpgrade(log,now,7*3600);
     Test.assert(!upgrade.batch());
     Test.assert(!upgrade.finish());
     Test.assertEqual(4200,log.score(log.last));
     for (var n = 0; n < 7; ++n) { upgrade.batch(); }
     Test.assert(upgrade.finish());
-    Test.assert(!log.legacy);
+    Test.assert(!log.needsUpgrade());
     Test.assertEqual(expected.score(expected.last),log.score(log.last));
     Test.assertEqual(expected.stamp,log.stamp);
     Test.assertEqual(288,log.observed);
-    Test.assertEqual(2,(log.packed() as Lang.Array)[0]);
+    Test.assertEqual(3,(log.packed() as Lang.Array)[0]);
     Test.assert(!upgrade.finish());
     Test.assertEqual(expected.score(expected.last),log.score(log.last));
     var bad = log.packed() as Lang.Array;
@@ -220,7 +273,7 @@ function testKeepManualAndNativeOnUpgrade(logger) {
     raw.measured(605,83,25,605*300);
     var measured = new EnergyLog(true);
     Test.assert(measured.restore(raw.packed(),now));
-    Test.assert(!measured.legacy);
+    Test.assert(!measured.needsUpgrade());
     Test.assert(!new EstimateUpgrade(measured,now,7200).finish());
     Test.assertEqual(8300,measured.score(605));
     Test.assertEqual(25,measured.loadAt(605));
@@ -245,5 +298,72 @@ function testLateWorkerCannotUndoEdit(logger) {
     Test.assert(History.acceptPending(fresh.packed(),now));
     if (saved == null) { Application.Storage.deleteValue(key); }
     else { Application.Storage.setValue(key,saved); }
+    return true;
+}
+
+(:test)
+function testRunThenQuietNight(logger) {
+    var model = new EnergyLog(false);
+    var start = 3*Energy.DAY+7*12;
+    for (var i = start; i < start+Energy.DAY; ++i) {
+        var local = (i%Energy.DAY)*Energy.PERIOD+150;
+        var bpm = Energy.inWindow(local,model.bed,model.wake) ? 72 : 78;
+        if (local >= 17*3600 && local < 18*3600) { bpm = 164; }
+        model.estimate(i,bpm,local,0,i*300);
+    }
+    var bed = model.score(model.last-96);
+    var wake = model.score(model.last);
+    Test.assert(bed > 0 && bed < 2000);
+    Test.assert(wake > 7200 && wake < 8300);
+    // Old points in the log must not turn into an explicit manual reset.
+    Test.assertEqual(0,model.correctedAt);
+    return true;
+}
+
+(:test)
+function testLowReservePreservesEffort(logger) {
+    var levels = [8500,8500,8500];
+    for (var step = 0; step < Energy.DAY; ++step) {
+        for (var run = 0; run < levels.size(); ++run) {
+            var night = step >= 16*12;
+            var effort = step >= 10*12-run*6 && step < 11*12;
+            levels[run] = Energy.advance(levels[run],night ? 10 : (effort ? 87 : 15),night);
+        }
+        if (step == 16*12-1) {
+            Test.assert(levels[0] > levels[1] && levels[1] > levels[2] && levels[2] > 0);
+        }
+    }
+    Test.assert(levels[0] > levels[1] && levels[1] > levels[2]);
+    return true;
+}
+
+(:test)
+function testVersionedEstimateAndExpiredCorrection(logger) {
+    var fixture = new EstimateFixture();
+    var old = fixture.anchored(42);
+    fixture.append(old,Energy.DAY,true);
+    var saved = old.packed() as Lang.Array;
+    saved[0] = 2;
+    var model = new EnergyLog(false);
+    var now = old.stamp+300;
+    Test.assert(model.restore(saved,now));
+    Test.assert(model.needsUpgrade() && !model.canAnchor(now));
+    var first = model.last-Energy.DAY+1;
+    var score = model.score(first);
+    var upgrade = new EstimateUpgrade(model,now,7*3600);
+    for (var n = 0; n < 8; ++n) { upgrade.batch(); }
+    Test.assert(upgrade.finish());
+    Test.assert(!model.needsUpgrade());
+    Test.assertEqual(score,model.score(first));
+    Test.assertEqual(old.correctedAt,model.correctedAt);
+    Test.assertEqual(Energy.MODEL_VERSION,(model.packed() as Lang.Array)[0]);
+    old.version = 2;
+    fixture.append(old,1,false);
+    Test.assert(!old.supersedes(model));
+    saved[0] = 42;
+    Test.assert(!model.restore(saved,now));
+    saved[0] = "3";
+    Test.assert(!model.restore(saved,now));
+    Test.assert(!model.restore([],now));
     return true;
 }

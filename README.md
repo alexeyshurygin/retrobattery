@@ -39,6 +39,8 @@ On the 965, choose **MENU → Use estimate** to adjust its estimate in the same 
 
 Open **MENU → Compare** in live mode. White shows Garmin Body Battery. Blue shows the 935 model using heart rate, steps and the profile from this 965. The graph spans four hours. The average gap is the mean absolute difference in points for matching five-minute intervals. A pair requires both readings, and the interval of a manual adjustment is excluded. If only a few pairs are available, check again after wearing the watch for longer.
 
+Tap the comparison graph or press **START** to see **Sleep window**. Compare the first and last matching scores and the change overnight. The count shows how much of the scheduled sleep window was recorded. Tap again to return. Opening Compare never sets the estimate or trains its rates.
+
 **Use estimate** switches the main 965 display to the estimate. **Use Garmin** switches back to recorded Garmin scores. The two histories are separate. Preview mode is visibly labeled and never overwrites either history.
 
 ## What the numbers mean
@@ -49,7 +51,7 @@ The 935 lacks the [Connect IQ Body Battery and stress history methods](https://d
 - A 965 in native mode displays the latest available Garmin score. If that data is missing, RetroBattery waits for a reading. In both modes the widget calculates its graphs and totals from available five-minute samples, so totals can differ from Garmin Connect.
 - Graphs leave gaps when samples are missing. **Details → 24h data** counts five-minute intervals with a reading in the selected mode. A watch can have been worn longer than the available history. After six hours without a reading the widget hides the old score.
 
-When upgrading from 0.1, open the widget and leave it on screen briefly. On the 965 open **Compare** or **Use estimate** to load the estimate. The first open recalculates the stored estimates after the most recent manual starting point. No reinstall is needed.
+When upgrading from 0.1 or 0.2, open the widget and leave it on screen briefly. On the 965 open **Compare** or **Use estimate** to load the estimate. The first open recalculates the stored estimates after the most recent manual starting point. The widget preserves manual corrections and rate adjustments. No reinstall is needed.
 
 ## Install
 

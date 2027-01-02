@@ -35,7 +35,8 @@ class BatteryGlance extends WatchUi.GlanceView {
         } else {
             var data = Application.Storage.getValue("estimate.1");
             if (data instanceof Lang.Array &&
-                ((data.size() == 8 && data[0] == 1) || (data.size() == 11 && data[0] == 2)) &&
+                ((data.size() == 8 && data[0] == 1) ||
+                 (data.size() == 11 && (data[0] == 2 || data[0] == 3))) &&
                 data[1] instanceof Lang.Number && data[1] >= 0 && data[2] instanceof Lang.Number &&
                 now >= data[2] && now-data[2] < 3600 && data[3] instanceof Lang.Number && data[3] >= 3 &&
                 data[7] instanceof Lang.Array && data[7].size() == 288) {

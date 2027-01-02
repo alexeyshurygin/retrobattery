@@ -51,7 +51,8 @@ class BatteryMenu extends WatchUi.MenuInputDelegate {
 
     (:amoled)
     function compare() {
-        WatchUi.pushView(new ComparisonView(), new WatchUi.BehaviorDelegate(), WatchUi.SLIDE_UP);
+        var view = new ComparisonView();
+        WatchUi.pushView(view, new ComparisonDelegate(view), WatchUi.SLIDE_UP);
     }
 
     (:mip)

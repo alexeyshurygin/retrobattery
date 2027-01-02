@@ -1,7 +1,7 @@
-Hold UP or DOWN in Set estimate to move faster. Release to stop and press START to save.
+RetroBattery 0.3
 
-Improved estimates when only part of the day is available. Quiet periods during scheduled sleep now contribute more to recovery. Repeated corrections can tune the charge and drain rates on each watch.
+Improved overnight recovery estimates after exercise. Longer efforts now remain distinguishable when the reserve gets low.
 
-Existing manual starting points are preserved. Garmin Body Battery readings on the Forerunner 965 are unchanged.
+On the Forerunner 965, open Compare and tap the graph or press START to compare both scores over your scheduled sleep window. You can see the first and last matching readings, how much each changed and how many intervals were recorded.
 
-Fixed a Forerunner 965 background update that could run out of memory when loading Garmin history for the first time.
+Open the estimate once after updating to recalculate saved history. Manual corrections and learned rates are preserved. Garmin Body Battery readings are unchanged.
